@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DLT Trading Inventory</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <h2>DLT Inventory</h2>
+    <p class="subtext">Alpha Release</p>
+
+    <div class="search-wrap">
+        <input type="text" id="search" readonly placeholder="Select Category">
+        <div id="suggestions"></div>
+    </div>
+
+    <div class="box">
+        <h3>Selected Items</h3>
+        <div id="selectedProducts" class="empty">No product selected yet.</div>
+    </div>
+
+    <div class ="reset">
+        <button id="resetBtn">Reset Selections</button>
+    </div>
+</body>
+</html>
+
+<script src="script.js"></script>
