@@ -160,3 +160,33 @@ resetBtn.addEventListener("click", () => {
 searchInput.addEventListener("click", renderSuggestions);
 
 renderSuggestions();
+
+
+async function checkForUpdates() {
+    if (!window.Capacitor || !window.Capacitor.isNativePlatform()) return;
+
+    const { App, Browser } = Capacitor.Plugins;
+
+    try {
+        const info = await App.getInfo();
+        const currentVersion = info.version; 
+
+        const response = await fetch('https://api.github.com/repos/LawrenceTanny/POS/releases/latest');
+        const release = await response.json();
+        
+        const latestVersion = release.tag_name.replace('v', '');
+        if (latestVersion > currentVersion) {
+            const wantsUpdate = confirm(`New Version (${latestVersion}) is available! Do you want to download the update?`);
+            
+            if (wantsUpdate) {
+                const apkUrl = release.assets[0].browser_download_url;
+                
+                await Browser.open({ url: apkUrl });
+            }
+        }
+    } catch (err) {
+        console.log("No updates found, or offline mode.", err);
+    }
+}
+
+document.addEventListener('DOMContentLoaded', checkForUpdates);
