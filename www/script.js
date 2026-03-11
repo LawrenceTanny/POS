@@ -69,15 +69,15 @@ async function getNextOptions() {
         columnToFetch = "category";
     } else if (!s.material) {
         query = "SELECT DISTINCT material FROM products WHERE category = ?;";
-        params = [s.category];
+        params = [String(s.category)]; // Force it to be a string!
         columnToFetch = "material";
     } else if (!s.type) {
         query = "SELECT DISTINCT type FROM products WHERE category = ? AND material = ?;";
-        params = [s.category, s.material];
+        params = [String(s.category), String(s.material)];
         columnToFetch = "type";
     } else if (!s.size) {
         query = "SELECT DISTINCT size FROM products WHERE category = ? AND material = ? AND type = ?;";
-        params = [s.category, s.material, s.type];
+        params = [String(s.category), String(s.material), String(s.type)];
         columnToFetch = "size";
     }
 
@@ -130,7 +130,7 @@ async function fetchFinalProduct() {
     const res = await CapacitorSQLite.query({
         database: activeDB,
         statement: "SELECT * FROM products WHERE category = ? AND material = ? AND type = ? AND size = ?;",
-        values: [s.category, s.material, s.type, s.size]
+        values: [String(s.category), String(s.material), String(s.type), String(s.size)]
     });
 
     if (res.values.length > 0) {
@@ -221,3 +221,85 @@ document.getElementById("resetBtn").onclick = () => {
     document.getElementById("selectedProducts").innerHTML = '<div class="empty">No product selected yet.</div>';
     renderChoices();
 };
+
+async function checkForUpdates() {
+    if (!window.Capacitor || !window.Capacitor.isNativePlatform()) return;
+    const { App } = Capacitor.Plugins;
+    const { Filesystem, Directory } = Capacitor.Plugins;
+    const { FileOpener } = Capacitor.Plugins;
+    
+    try {
+        const info = await App.getInfo();
+        const currentVersion = info.version; 
+        
+        // Fetch GitHub release info
+        const release = await fetchWithRetry('https://api.github.com/repos/LawrenceTanny/POS/releases/latest', 3, 3000);
+        const latestVersion = release.tag_name.replace('v', '');
+        
+        if (isNewerVersion(latestVersion, currentVersion)) {
+            const wantsUpdate = confirm(`Update v${latestVersion} found! Download in background?`);
+            if (!wantsUpdate) return;
+
+            // 1. Show the Progress Bar UI
+            document.getElementById('updateUI').style.display = 'block';
+            const progressBar = document.getElementById('downloadProgress');
+            const progressText = document.getElementById('progressText');
+            
+            // 2. Start the raw binary download
+            const apkUrl = release.assets[0].browser_download_url;
+            const response = await fetch(apkUrl);
+            
+            // 3. Get total file size to calculate percentage
+            const totalBytes = Number(response.headers.get('content-length'));
+            let receivedBytes = 0;
+            const chunks = [];
+            
+            // 4. Read the data stream chunk by chunk
+            const reader = response.body.getReader();
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                
+                chunks.push(value);
+                receivedBytes += value.length;
+                
+                // Update the Progress Bar!
+                const percentage = Math.round((receivedBytes / totalBytes) * 100);
+                progressBar.value = percentage;
+                progressText.textContent = `${percentage}%`;
+            }
+
+            progressText.textContent = "Processing file...";
+
+            // 5. Combine chunks and convert to Base64 (Required by Capacitor Filesystem)
+            const blob = new Blob(chunks, { type: 'application/vnd.android.package-archive' });
+            const readerBase64 = new FileReader();
+            readerBase64.readAsDataURL(blob);
+            
+            readerBase64.onloadend = async () => {
+                const base64Data = readerBase64.result.split(',')[1];
+
+                // 6. Save the APK to the phone's Cache folder
+                const savedFile = await Filesystem.writeFile({
+                    path: 'update.apk',
+                    data: base64Data,
+                    directory: Directory.Cache
+                });
+
+                progressText.textContent = "Triggering Installer...";
+
+                // 7. Force Android to open the package installer
+                await FileOpener.open({
+                    filePath: savedFile.uri,
+                    contentType: 'application/vnd.android.package-archive'
+                });
+                
+                // Hide UI after triggering
+                setTimeout(() => { document.getElementById('updateUI').style.display = 'none'; }, 2000);
+            };
+        }
+    } catch (err) {
+        console.log("Background Updater failed: ", err);
+        document.getElementById('progressText').textContent = "Download failed.";
+    }
+}

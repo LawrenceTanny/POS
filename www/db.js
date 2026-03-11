@@ -34,7 +34,9 @@ async function seedDatabase(dbName) {
     const { CapacitorSQLite } = Capacitor.Plugins;
     
     const res = await CapacitorSQLite.query({
-        database: dbName, statement: "SELECT COUNT(id) as count FROM products;"
+        database: dbName, 
+        statement: "SELECT COUNT(id) as count FROM products;",
+        values: []
     });
     if (res.values[0].count > 0) return; // Already imported!
 
