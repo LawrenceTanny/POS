@@ -2,26 +2,57 @@ let activeDB = null;
 let currentSelection = { category: null, material: null, type: null, size: null };
 const state = { items: [] };
 
-// --- 1. GITHUB AUTO-UPDATER ---
+// --- 1. GITHUB AUTO-UPDATER (WITH RETRY LOGIC) ---
+// Helper: Safely compare versions (e.g., 1.0.10 > 1.0.2)
+function isNewerVersion(latest, current) {
+    const v1 = latest.split('.').map(Number);
+    const v2 = current.split('.').map(Number);
+    for (let i = 0; i < v1.length; i++) {
+        if (v1[i] > (v2[i] || 0)) return true;
+        if (v1[i] < (v2[i] || 0)) return false;
+    }
+    return false;
+}
+
+// Helper: Try fetching API multiple times for slow Wi-Fi
+async function fetchWithRetry(url, maxRetries = 3, delayMs = 3000) {
+    for (let i = 0; i < maxRetries; i++) {
+        try {
+            const response = await fetch(url);
+            if (!response.ok) throw new Error('Network response failed');
+            return await response.json();
+        } catch (error) {
+            console.log(`GitHub API attempt ${i + 1} failed. Retrying in ${delayMs / 1000}s...`);
+            if (i === maxRetries - 1) throw error; // Give up after maxRetries
+            await new Promise(resolve => setTimeout(resolve, delayMs)); // Wait before retrying
+        }
+    }
+}
+
 async function checkForUpdates() {
     if (!window.Capacitor || !window.Capacitor.isNativePlatform()) return;
     const { App, Browser } = Capacitor.Plugins;
+    
     try {
         const info = await App.getInfo();
         const currentVersion = info.version; 
-        const response = await fetch('https://api.github.com/repos/LawrenceTanny/POS/releases/latest');
-        const release = await response.json();
+        
+        // Use our new retry function to fetch the latest release
+        const release = await fetchWithRetry('https://api.github.com/repos/LawrenceTanny/POS/releases/latest', 3, 3000);
         const latestVersion = release.tag_name.replace('v', '');
         
-        if (latestVersion > currentVersion) {
-            const wantsUpdate = confirm(`New Version (${latestVersion}) is available! Do you want to download the update?`);
+        if (isNewerVersion(latestVersion, currentVersion)) {
+            // This confirm() creates the Yes/No notification pop-up!
+            const wantsUpdate = confirm(`Update Found!\n\nVersion ${latestVersion} is available. Do you want to download and install it now?`);
             if (wantsUpdate) {
                 const apkUrl = release.assets[0].browser_download_url;
                 await Browser.open({ url: apkUrl });
             }
+        } else {
+            console.log(`App is up to date (v${currentVersion})`);
         }
     } catch (err) {
-        console.log("No updates found, or offline mode.", err);
+        console.log("Updater offline or failed after 3 retries.", err);
     }
 }
 
@@ -168,8 +199,10 @@ function renderSelectedProducts() {
 
 // --- 4. STARTUP LOGIC ---
 document.addEventListener('DOMContentLoaded', async () => {
+    // 1. Check for updates first (with slow Wi-Fi retry logic)
     checkForUpdates();
 
+    // 2. Build the database
     activeDB = await setupDatabase();
     if (activeDB) {
         console.log("SQLite Connection Opened!");
